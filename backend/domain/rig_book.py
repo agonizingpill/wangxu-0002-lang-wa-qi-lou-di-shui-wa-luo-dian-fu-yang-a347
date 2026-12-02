@@ -39,7 +39,7 @@ def add_tile(conn, form, *, on_conflict=False):
 def add_trial(conn, tile_id, form, *, on_conflict=False):
     tile(conn, tile_id, lock=True)
     conflict = " ON CONFLICT(tile_id, rig_session, reading_no) DO NOTHING" if on_conflict else ""
-    return conn.execute(
+    saved = conn.execute(
         """
         INSERT INTO rain_trials(tile_id, rig_session, tray_file, reading_no, measured_on,
                                 slope_deg, rain_mm_h, crosswind_m_s, landing_mm)
@@ -48,6 +48,12 @@ def add_trial(conn, tile_id, form, *, on_conflict=False):
         """ + conflict + " RETURNING *",
         {"tile_id": tile_id, **form.model_dump()},
     ).fetchone()
+    if saved is not None:
+        # 收卷和补录同时提交：已封存/揭晓的盲验把后到读数另记为晚到工况
+        from domain import blind_book
+
+        blind_book.register_late_readings(conn, tile_id)
+    return saved
 
 
 def tile_readings(conn, tile_id, limit, offset=0):
